@@ -174,8 +174,8 @@ public final class HTTPAPIServer: Sendable {
                     let keepAlive = request.keepAlive && !Task.isCancelled
                     do { try await channel.send(response.serialized(keepAlive: keepAlive)) } catch { return }
                     if !keepAlive { await channel.closeGracefully(); return }
-                case .events(let caller):
-                    await streamEvents(channel, caller: caller, pretty: false)
+                case .events(let caller, let token):
+                    await streamEvents(channel, caller: caller, token: token, pretty: false)
                     return
                 }
             }
@@ -221,7 +221,7 @@ public final class HTTPAPIServer: Sendable {
 
     private enum Dispatch {
         case response(HTTPResponse)
-        case events(CallerInfo)
+        case events(CallerInfo, token: String)
     }
 
     private func dispatch(_ request: HTTPRequest, remote: String) async -> Dispatch {
@@ -252,7 +252,7 @@ public final class HTTPAPIServer: Sendable {
         case .failure(let e):
             return fail(e)
         case .success(.events):
-            return .events(caller)
+            return .events(caller, token: token)
         case .success(.daemon(let daemonRequest, let presentation)):
             if Self.isTokenManagement(daemonRequest) {
                 return fail(APIError(status: 403, code: .permissionDenied, message: "API token management is only available via vcharge"))
@@ -288,9 +288,10 @@ public final class HTTPAPIServer: Sendable {
         case status(StatusSnapshot)
         case failure(DaemonFailure)
         case keepalive
+        case revoked
     }
 
-    private func streamEvents(_ channel: Channel, caller: CallerInfo, pretty: Bool) async {
+    private func streamEvents(_ channel: Channel, caller: CallerInfo, token: String, pretty: Bool) async {
         var head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\n"
         head += "X-Content-Type-Options: nosniff\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n"
         head += "retry: 5000\n\n"
@@ -301,6 +302,7 @@ public final class HTTPAPIServer: Sendable {
         let statusStream = self.statusStream
         let poll = configuration.eventsPollInterval
         let keepalive = configuration.eventsKeepaliveInterval
+        let tokens = self.tokens
 
         await withTaskGroup(of: Void.self) { group in
             // Source of snapshots.
@@ -327,6 +329,18 @@ public final class HTTPAPIServer: Sendable {
                     try? await Task.sleep(for: keepalive)
                     if Task.isCancelled { break }
                     continuation.yield(.keepalive)
+                }
+            }
+            // Token revocation: re-check the bearer token while the stream is open and end it once revoked.
+            group.addTask {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: min(poll, keepalive))
+                    if Task.isCancelled { break }
+                    if await !tokens.isValid(token) {
+                        continuation.yield(.revoked)
+                        continuation.finish()
+                        break
+                    }
                 }
             }
             // Peer close detection (clients do not send anything after the request).
@@ -360,6 +374,12 @@ public final class HTTPAPIServer: Sendable {
                     }
                 case .keepalive:
                     chunk = ": keepalive\n\n"
+                case .revoked:
+                    let body = APIRouter.ErrorBody(error: .init(code: VChargeExitCode.permissionDenied.rawValue,
+                                                                name: "permissionDenied", message: "token revoked"))
+                    if let json = try? VChargeJSON.encoder().encode(body) {
+                        chunk = "event: error\ndata: \(String(decoding: json, as: UTF8.self))\n\n"
+                    }
                 }
                 if let chunk {
                     do { try await channel.send(Data(chunk.utf8)) } catch { break }

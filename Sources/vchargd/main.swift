@@ -140,8 +140,8 @@ actor APIController {
                 return nil
             }
             // Running as root: never execute a script another user could have replaced (e.g. a drag-installed app).
-            if isRoot, !(DaemonPaths.isRootOwnedAndProtected(script) && DaemonPaths.isRootOwnedAndProtected(script.deletingLastPathComponent())) {
-                log("refusing to run \(script.lastPathComponent): it must be owned by root and not writable by others; "
+            if isRoot, !DaemonPaths.isSafeToExecuteAsRoot(script) {
+                log("refusing to run \(script.lastPathComponent): it and its folders must be owned by root and not writable by others; "
                     + "install with the package, or set VCHARGE_API_TLS_P12 / VCHARGE_API_TLS_PASSPHRASE")
                 return nil
             }

@@ -256,6 +256,23 @@ struct ServerTests {
         #expect(caller.userName == "token:homeassistant")
     }
 
+    @Test func revokingTheTokenEndsItsEventStream() async throws {
+        let s = try await startServer({
+            $0.eventsPollInterval = .milliseconds(50)
+            $0.eventsKeepaliveInterval = .milliseconds(50)
+        })
+        defer { s.stop() }
+        let c = try await RawClient(port: s.port); defer { c.close() }
+        try await c.send("GET /v1/events HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer \(s.reader)\r\n\r\n")
+        _ = await c.read { $0.contains("event: status") }
+        try await s.tokens.revoke(name: "homeassistant")
+        let (text, closed) = await c.read(timeout: .seconds(5))
+        #expect(closed)
+        #expect(text.contains("\"message\":\"token revoked\""))
+        let adminValid = await s.tokens.isValid(s.admin), readerValid = await s.tokens.isValid(s.reader)
+        #expect(adminValid && !readerValid)
+    }
+
     @Test func stopClosesEventStreams() async throws {
         let s = try await startServer({ $0.eventsPollInterval = .milliseconds(50) })
         defer { s.stop() }

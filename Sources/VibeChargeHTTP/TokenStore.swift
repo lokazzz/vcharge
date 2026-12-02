@@ -104,6 +104,17 @@ public actor TokenStore: APITokenManaging {
     /// Returns the token's metadata when `token` matches a stored hash. Every stored hash is compared
     /// in constant time (no early exit), so timing reveals neither which token matched nor how much.
     public func verify(_ token: String) -> TokenInfo? {
+        guard let match = record(for: token) else { return nil }
+        let used = now()
+        lastUsed[match.name] = used
+        return TokenInfo(name: match.name, readOnly: match.readOnly, created: match.created, lastUsed: used)
+    }
+
+    /// True while `token` is still stored (not revoked). Unlike `verify`, it does not update "last used";
+    /// long-lived connections (`GET /v1/events`) call it periodically.
+    public func isValid(_ token: String) -> Bool { record(for: token) != nil }
+
+    private func record(for token: String) -> Record? {
         let presented = Array(SHA256.hash(data: Data(token.utf8)))
         var match: Record?
         for r in records {
@@ -112,10 +123,7 @@ public actor TokenStore: APITokenManaging {
             for k in 0..<stored.count { diff |= stored[k] ^ presented[k] }
             if diff == 0 && match == nil { match = r }
         }
-        guard let match else { return nil }
-        let used = now()
-        lastUsed[match.name] = used
-        return TokenInfo(name: match.name, readOnly: match.readOnly, created: match.created, lastUsed: used)
+        return match
     }
 
     // MARK: - Persistence

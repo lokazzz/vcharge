@@ -497,6 +497,12 @@ struct DaemonCommand: AsyncParsableCommand {
             guard geteuid() == 0 else {
                 try CLI.fail(DaemonFailure(.permissionDenied, "uninstalling needs root: sudo vcharge daemon uninstall"), json: false)
             }
+            // We are root: never run a script that a non-admin user could have replaced (e.g. a drag-installed app).
+            guard DaemonPaths.isSafeToExecuteAsRoot(URL(fileURLWithPath: script)) else {
+                try CLI.fail(DaemonFailure(.permissionDenied,
+                    "refusing to run \(script) as root: it and its folders must be owned by root and not writable by "
+                    + "other users. Reinstall with the package, or review the script and run it yourself with sudo."), json: false)
+            }
             let p = Process()
             p.executableURL = URL(fileURLWithPath: script)
             p.arguments = keepSettings ? ["--keep-settings"] : []

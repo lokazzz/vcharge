@@ -104,7 +104,8 @@ paths:
         Sends `event: status` with the full `StatusSnapshot` JSON as `data` immediately on connect and
         whenever the snapshot changes (uptime alone does not count as a change). If the daemon cannot
         be queried, `event: error` carries an `ErrorBody`. A `: keepalive` comment is sent every 15 s.
-        The response is delimited by connection close.
+        The response is delimited by connection close. The token is re-checked while the stream is open:
+        once it is revoked, a final `event: error` ("token revoked") is sent and the connection is closed.
       responses:
         "200":
           description: Event stream
