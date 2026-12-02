@@ -37,22 +37,29 @@ public enum DaemonPaths {
         return FileOwnership(uid: st.st_uid, gid: st.st_gid, mode: UInt16(st.st_mode))
     }
 
-    /// True when only root (or an administrator, who can become root anyway) could have written `url` or swapped
-    /// any directory on its path, so root may execute it. Symlinks are resolved first.
-    /// - The file must be owned by root and writable by nobody else.
-    /// - Every ancestor directory must be owned by root and not world-writable; group-write is accepted only
-    ///   for `wheel` (0) and `admin` (80), as on `/Applications`.
-    public static func isSafeToExecuteAsRoot(_ url: URL,
-                                             ownership: (String) -> FileOwnership? = lstatOwnership) -> Bool {
-        let resolved = url.resolvingSymlinksInPath().standardizedFileURL.path
-        guard resolved.hasPrefix("/"), let file = ownership(resolved),
-              file.uid == 0, file.mode & 0o022 == 0 else { return false }
+    /// The canonical path of `url` (via realpath(3), so it contains no symlinks) when only root, or an administrator
+    /// who can become root anyway, could have written that file or swapped any folder on its path; nil otherwise.
+    /// Callers must execute the returned path, never `url`, so the file checked is the file run.
+    /// - The file must be a regular file owned by root and writable by nobody else.
+    /// - Every ancestor must be a real folder (not a symlink) owned by root and not world-writable; group-write is
+    ///   accepted only for `wheel` (0) and `admin` (80), as on `/Applications`.
+    public static func pathSafeToExecuteAsRoot(_ url: URL,
+                                               ownership: (String) -> FileOwnership? = lstatOwnership,
+                                               resolve: (String) -> String? = realPath) -> URL? {
+        guard let resolved = resolve(url.path), resolved.hasPrefix("/"), let file = ownership(resolved),
+              file.mode & S_IFMT == S_IFREG, file.uid == 0, file.mode & 0o022 == 0 else { return nil }
         var dir = (resolved as NSString).deletingLastPathComponent
         while true {
-            guard let d = ownership(dir), d.uid == 0, d.mode & 0o002 == 0,
-                  d.mode & 0o020 == 0 || d.gid == 0 || d.gid == 80 else { return false }
-            if dir == "/" { return true }
+            guard let d = ownership(dir), d.mode & S_IFMT == S_IFDIR, d.uid == 0, d.mode & 0o002 == 0,
+                  d.mode & 0o020 == 0 || d.gid == 0 || d.gid == 80 else { return nil }
+            if dir == "/" { return URL(fileURLWithPath: resolved) }
             dir = (dir as NSString).deletingLastPathComponent
         }
+    }
+
+    public static func realPath(_ path: String) -> String? {
+        guard let p = realpath(path, nil) else { return nil }
+        defer { free(p) }
+        return String(cString: p)
     }
 }

@@ -135,15 +135,19 @@ actor APIController {
             let candidates = [Bundle.main.resourceURL?.appendingPathComponent("make-tls-identity.sh"),
                               URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
                                   .appendingPathComponent("../Resources/make-tls-identity.sh")]
-            guard let script = candidates.compactMap({ $0?.standardizedFileURL }).first(where: { fm.isExecutableFile(atPath: $0.path) }) else {
+            guard let found = candidates.compactMap({ $0?.standardizedFileURL }).first(where: { fm.isExecutableFile(atPath: $0.path) }) else {
                 log("cannot create a TLS identity: make-tls-identity.sh not found in the app bundle")
                 return nil
             }
             // Running as root: never execute a script another user could have replaced (e.g. a drag-installed app).
-            if isRoot, !DaemonPaths.isSafeToExecuteAsRoot(script) {
-                log("refusing to run \(script.lastPathComponent): it and its folders must be owned by root and not writable by others; "
-                    + "install with the package, or set VCHARGE_API_TLS_P12 / VCHARGE_API_TLS_PASSPHRASE")
-                return nil
+            var script = found
+            if isRoot {
+                guard let trusted = DaemonPaths.pathSafeToExecuteAsRoot(found) else {
+                    log("refusing to run \(found.lastPathComponent): it and its folders must be owned by root and not writable by others; "
+                        + "install with the package, or set VCHARGE_API_TLS_P12 / VCHARGE_API_TLS_PASSPHRASE")
+                    return nil
+                }
+                script = trusted // run the checked canonical path, not the original one
             }
             let host = ProcessInfo.processInfo.hostName.filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" }
             let p = Process()
