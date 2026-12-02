@@ -1,0 +1,6 @@
+// Copy to Config/Local.xcconfig (git-ignored) and fill in YOUR values.
+// Never commit real signing identities or Team IDs (PID §14.2).
+
+DEVELOPMENT_TEAM = XXXXXXXXXX
+CODE_SIGN_IDENTITY = Developer ID Application
+BUNDLE_ID_PREFIX = com.example

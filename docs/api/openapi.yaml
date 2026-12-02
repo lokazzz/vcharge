@@ -1,0 +1,744 @@
+openapi: 3.1.0
+info:
+  title: VibeCharge local HTTP API
+  version: "1"
+  summary: Opt-in HTTP API served by the VibeCharge daemon (PID §6.8).
+  description: |
+    The HTTP layer calls the same daemon API as the `vcharge` CLI and returns the same JSON
+    (`"schema": 1`). Daemon errors carry the CLI exit code (PID §6.6) and are mapped to HTTP statuses:
+
+    | Exit code | Name | HTTP |
+    |---|---|---|
+    | 1 | failure | 500 |
+    | 2 | usage | 400 |
+    | 3 | daemonUnreachable | 503 |
+    | 4 | permissionDenied | 403 (401 when the bearer token is missing or invalid) |
+    | 5 | unsupported | 501 |
+    | 6 | preconditionFailed | 409 |
+    | 7 | locked | 423 |
+
+    Protocol-level errors also use the error body: 404 (unknown endpoint), 405 (wrong method, with
+    `Allow`), 413 (body over 64 KiB), 429 (rate limit, with `Retry-After`), 431 (head over 16 KiB),
+    501 (`Transfer-Encoding` bodies are not supported; send `Content-Length`).
+
+    **Off by default.** Enable with `vcharge api enable [--bind 127.0.0.1|0.0.0.0] [--port 8737]`.
+    When bound to `0.0.0.0`, TLS is mandatory (the server refuses to start without an identity);
+    the certificate is self-signed, so pin its SHA-256 fingerprint (`vcharge api cert`).
+
+    **Auth.** Every endpoint requires `Authorization: Bearer vct_…`. Tokens are created with
+    `vcharge api token create --name <name> [--read-only]`, shown once, and stored hashed.
+    Read-only tokens may only use `GET`. Each token is rate-limited (token bucket, default 10 requests/s,
+    burst 20); failed authentication is rate-limited per client address.
+
+    **Audit.** Requests reach the daemon as caller `token:<name>` (CallerInfo.userName) with client address
+    `http:<ip>` (CallerInfo.sshClient). The event log records both for every change (`userName`, `sshClient`).
+
+    **Restrictions.** Tokens can never change `security.*` or `api.*` settings, manage tokens, or reset the
+    hardware (403), so a leaked token cannot widen its own access. Use `vcharge` on the Mac for those.
+
+    API token and certificate management (`vcharge api token …`, `vcharge api cert`) is not exposed over HTTP.
+
+    Nil optional fields are omitted from responses, not sent as `null`. Dates are ISO 8601 (UTC).
+    Append `?pretty=1` to any JSON endpoint for indented output.
+servers:
+  - url: http://127.0.0.1:8737
+    description: Default (loopback, plain HTTP)
+  - url: https://studio-mac.local:8737
+    description: LAN access (TLS required; placeholder host name)
+security:
+  - bearerAuth: []
+tags:
+  - name: status
+  - name: config
+  - name: actions
+  - name: schedule
+  - name: data
+
+paths:
+  /v1/status:
+    get:
+      tags: [status]
+      operationId: getStatus
+      summary: Full status snapshot (same as `vcharge status --json`)
+      responses:
+        "200":
+          description: Snapshot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusSnapshot" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/state:
+    get:
+      tags: [status]
+      operationId: getState
+      summary: Just the state (same as `vcharge state --json`)
+      responses:
+        "200":
+          description: State
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StateBody" }
+              example: { schema: 1, state: sailing }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/health:
+    get:
+      tags: [status]
+      operationId: getHealth
+      summary: Battery health and daemon liveness (a subset of the status snapshot)
+      responses:
+        "200":
+          description: Health
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthBody" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/events:
+    get:
+      tags: [status]
+      operationId: streamEvents
+      summary: Server-Sent Events stream of state changes
+      description: |
+        Sends `event: status` with the full `StatusSnapshot` JSON as `data` immediately on connect and
+        whenever the snapshot changes (uptime alone does not count as a change). If the daemon cannot
+        be queried, `event: error` carries an `ErrorBody`. A `: keepalive` comment is sent every 15 s.
+        The response is delimited by connection close.
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+              example: |
+                retry: 5000
+
+                event: status
+                data: {"adapter":{"connected":true,"enabled":true},"battery":{"charging":false,"percent":78},"schema":1,"state":"sailing"}
+
+                : keepalive
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/config:
+    get:
+      tags: [config]
+      operationId: listConfig
+      summary: All settings (same as `vcharge config list --json`)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ConfigEntry" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/config/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        description: Key from the catalogue (PID §6.4), e.g. `limit`, `sailing.enabled`, `heat.max-temp`.
+        schema: { type: string }
+    get:
+      tags: [config]
+      operationId: getConfig
+      summary: One setting
+      responses:
+        "200":
+          description: Setting
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfigEntry" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [config]
+      operationId: setConfig
+      summary: Change one setting (same validation as `vcharge config set`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { $ref: "#/components/schemas/SettingValue" }
+            examples:
+              int: { value: { value: 80 } }
+              bool: { value: { value: true } }
+              enum: { value: { value: always-off } }
+      responses:
+        "200":
+          description: The updated setting
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfigEntry" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [config]
+      operationId: resetConfig
+      summary: Reset one setting to its default (same as `vcharge config reset <key>`)
+      responses:
+        "200": { $ref: "#/components/responses/Daemon" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/actions/{action}:
+    post:
+      tags: [actions]
+      operationId: runAction
+      summary: Charge-control and sleep actions
+      description: |
+        | action | body | CLI equivalent |
+        |---|---|---|
+        | `pause` | – | `vcharge pause` |
+        | `resume` | – | `vcharge resume` |
+        | `discharge` | `{"to": 60}` (optional) | `vcharge discharge [--to N]` |
+        | `discharge-stop` | – | `vcharge discharge stop` |
+        | `topup` / `topup-stop` | – | `vcharge topup start/stop` |
+        | `calibrate` / `calibrate-stop` | – | `vcharge calibrate start/stop` |
+        | `sleep-prevent` | `{"seconds": 3600}` (omit for indefinitely) | `vcharge sleep prevent` |
+        | `sleep-allow` | – | `vcharge sleep stop` |
+        | `limit` | `{"percent": 80}` (required) | `vcharge limit set N` |
+        | `led` | `{"color": "green"}` (required; `auto` returns control to the policy) | `vcharge led set …` |
+      parameters:
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [pause, resume, discharge, discharge-stop, topup, topup-stop, calibrate, calibrate-stop,
+                   sleep-prevent, sleep-allow, limit, led]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActionParameters" }
+      responses:
+        "200":
+          description: "`OKBody` for most actions; `ConfigEntry` (the new limit) for `limit`."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/OKBody" }
+                  - { $ref: "#/components/schemas/ConfigEntry" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/schedule:
+    get:
+      tags: [schedule]
+      operationId: listSchedule
+      summary: Scheduled tasks with their next run
+      responses:
+        "200":
+          description: Tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ScheduleEntry" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [schedule]
+      operationId: addSchedule
+      summary: Add a scheduled task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScheduleTaskInput" }
+            examples:
+              weekdayLimit:
+                value: { action: set-limit, value: 60, start: "2026-12-03T07:00:00Z", recurrence: weekdays }
+              monthlyCalibration:
+                value: { action: calibrate, start: "2026-12-05T09:00:00Z", recurrence: monthly, wake: true }
+      responses:
+        "201": { $ref: "#/components/responses/Daemon" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/schedule/{id}:
+    delete:
+      tags: [schedule]
+      operationId: removeSchedule
+      summary: Remove a task
+      parameters: [{ $ref: "#/components/parameters/TaskID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Daemon" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/schedule/{id}/enable:
+    post:
+      tags: [schedule]
+      operationId: enableSchedule
+      parameters: [{ $ref: "#/components/parameters/TaskID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Daemon" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/schedule/{id}/disable:
+    post:
+      tags: [schedule]
+      operationId: disableSchedule
+      parameters: [{ $ref: "#/components/parameters/TaskID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Daemon" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/schedule/{id}/run:
+    post:
+      tags: [schedule]
+      operationId: runSchedule
+      summary: Run a task now
+      parameters: [{ $ref: "#/components/parameters/TaskID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Daemon" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/schedule/history:
+    get:
+      tags: [schedule]
+      operationId: scheduleHistory
+      summary: Past task runs
+      parameters: [{ $ref: "#/components/parameters/Limit" }]
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ScheduleRun" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/history:
+    get:
+      tags: [data]
+      operationId: getHistory
+      summary: Telemetry history (same as `vcharge history --json`)
+      parameters:
+        - name: metric
+          in: query
+          schema:
+            type: string
+            enum: [level, temperature, temp, power, systemLoad, system-load, adapterPower, adapter-power, capacity, cycles]
+            default: level
+        - name: since
+          in: query
+          description: Look-back window, e.g. `90m`, `24h`, `7d`, `2w` or seconds.
+          schema: { type: string, default: 24h }
+        - name: points
+          in: query
+          description: Maximum number of (averaged) points.
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 500 }
+      responses:
+        "200":
+          description: Series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HistorySeries" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/apps:
+    get:
+      tags: [data]
+      operationId: getApps
+      summary: Apps using significant energy (same as `vcharge apps --json`)
+      parameters:
+        - name: threshold
+          in: query
+          schema: { type: string, enum: [low, medium, high] }
+        - name: include-background
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Apps
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EnergyApp" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/power-mode:
+    get:
+      tags: [data]
+      operationId: getPowerMode
+      summary: Low Power / energy modes per power source
+      responses:
+        "200":
+          description: Power mode
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PowerModeState" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/log:
+    get:
+      tags: [data]
+      operationId: getLog
+      summary: Daemon event log (same as `vcharge log --json`)
+      description: "`uid` and `sshClient` are only included for tokens that may make changes."
+      parameters: [{ $ref: "#/components/parameters/Limit" }]
+      responses:
+        "200":
+          description: Events, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EventRecord" }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: "`vct_` followed by 43 base64url characters (32 random bytes)."
+
+  parameters:
+    TaskID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 10000, default: 100 }
+
+  responses:
+    Error:
+      description: Error (see the status mapping above)
+      headers:
+        Allow: { description: "405 only", schema: { type: string } }
+        Retry-After: { description: "429 only, seconds", schema: { type: integer } }
+        WWW-Authenticate: { description: "401 only", schema: { type: string } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorBody" }
+          example: { error: { code: 6, name: preconditionFailed, message: "discharge needs the adapter connected" } }
+    Daemon:
+      description: Daemon result (usually `OKBody`; `ScheduleEntry` lists for schedule changes).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - { $ref: "#/components/schemas/OKBody" }
+              - { $ref: "#/components/schemas/ConfigEntry" }
+              - type: array
+                items: { $ref: "#/components/schemas/ScheduleEntry" }
+
+  schemas:
+    ChargeState:
+      type: string
+      enum: [charging, pause, sailing, discharging, topup, heatProtect, calibration, macosCalibration, unplugged, exit]
+    CalibrationPhase:
+      type: string
+      enum: [chargeToFull, dischargeTo10, chargeToFullAgain]
+    LEDColor:
+      type: string
+      enum: [system, green, orange, orange-blink, "off"]
+    EnergyMode:
+      type: string
+      enum: [auto, low, high]
+
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, name, message]
+          properties:
+            code: { type: integer, description: CLI exit code (PID §6.6), minimum: 1, maximum: 7 }
+            name:
+              type: string
+              enum: [failure, usage, daemonUnreachable, permissionDenied, unsupported, preconditionFailed, locked]
+            message: { type: string }
+
+    OKBody:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean, const: true }
+        message: { type: string }
+
+    StateBody:
+      type: object
+      required: [schema, state]
+      properties:
+        schema: { type: integer, const: 1 }
+        state: { $ref: "#/components/schemas/ChargeState" }
+
+    HealthBody:
+      type: object
+      required: [schema, state, enforced, health, warnings, daemon]
+      properties:
+        schema: { type: integer, const: 1 }
+        state: { $ref: "#/components/schemas/ChargeState" }
+        enforced: { type: boolean }
+        health: { $ref: "#/components/schemas/Health" }
+        designCapacitymAh: { type: integer }
+        fullChargeCapacitymAh: { type: integer }
+        temperatureC: { type: number }
+        warnings: { type: array, items: { type: string } }
+        daemon: { $ref: "#/components/schemas/DaemonInfo" }
+
+    Health:
+      type: object
+      properties:
+        maxCapacityPct: { type: integer }
+        cycles: { type: integer }
+        condition: { type: string, enum: [normal, service recommended], description: "Below 80% max capacity macOS reports \"service recommended\"." }
+
+    DaemonInfo:
+      type: object
+      required: [version, uptimeSec, backend, writesEnabled, capabilities]
+      properties:
+        version: { type: string }
+        uptimeSec: { type: integer }
+        backend: { type: string }
+        writesEnabled: { type: boolean }
+        capabilities: { type: array, items: { type: string } }
+
+    StatusSnapshot:
+      description: Mirrors `StatusSnapshot` in Sources/VibeChargeCore/DaemonProtocol.swift (schema 1).
+      type: object
+      required: [schema, state, enforced, limit, targetLimit, sailing, battery, adapter, health, macosCalibration,
+                 heatProtection, sleep, led, warnings, daemon]
+      properties:
+        schema: { type: integer, const: 1 }
+        state:
+          $ref: "#/components/schemas/ChargeState"
+        enforced: { type: boolean, description: False when the backend cannot enforce the policy (read-only). }
+        limit: { type: integer, description: Configured charge limit (%). }
+        hardwareLimit: { type: integer, description: Limit actually in force on the Mac, when readable. }
+        targetLimit: { type: integer }
+        sailing:
+          type: object
+          required: [enabled, interval, lower]
+          properties:
+            enabled: { type: boolean }
+            interval: { type: integer }
+            lower: { type: integer }
+        battery:
+          type: object
+          required: [percent, charging]
+          properties:
+            percent: { type: integer }
+            hardwarePercent: { type: integer }
+            charging: { type: boolean }
+            temperatureC: { type: number }
+            voltageV: { type: number }
+            currentA: { type: number }
+            timeRemainingMin: { type: integer }
+        adapter:
+          type: object
+          required: [connected, enabled]
+          properties:
+            connected: { type: boolean }
+            name: { type: string }
+            watts: { type: integer }
+            drawW: { type: number }
+            enabled: { type: boolean }
+        health: { $ref: "#/components/schemas/Health" }
+        macosCalibration:
+          type: object
+          required: [active]
+          properties:
+            active: { type: boolean }
+        calibrationPhase: { $ref: "#/components/schemas/CalibrationPhase" }
+        heatProtection:
+          type: object
+          required: [enabled, maxTempC, tripped]
+          properties:
+            enabled: { type: boolean }
+            maxTempC: { type: integer }
+            tripped: { type: boolean }
+        sleep:
+          type: object
+          required: [prevented, indefinitely]
+          properties:
+            prevented: { type: boolean }
+            preventedUntil: { type: string, format: date-time }
+            indefinitely: { type: boolean }
+        led: { $ref: "#/components/schemas/LEDColor" }
+        warnings: { type: array, items: { type: string } }
+        daemon: { $ref: "#/components/schemas/DaemonInfo" }
+        power:
+          type: object
+          required: [adapterInW, batteryW, systemLoadW]
+          properties:
+            adapterInW: { type: number }
+            batteryW: { type: number, description: "Positive = charging, negative = supplying the system." }
+            systemLoadW: { type: number }
+        designCapacitymAh: { type: integer }
+        fullChargeCapacitymAh: { type: integer }
+        limitSteps:
+          type: array
+          items: { type: integer }
+          description: "Limits this Mac's backend accepts (e.g. [80, 85, 90, 95, 100] on the macOS native limit). Absent = any whole percent 20–100."
+      example:
+        schema: 1
+        state: sailing
+        enforced: true
+        limit: 80
+        targetLimit: 80
+        sailing: { enabled: true, interval: 5, lower: 75 }
+        battery: { percent: 78, hardwarePercent: 76, charging: false, temperatureC: 31.4, voltageV: 12.61, currentA: 0 }
+        adapter: { connected: true, name: 96W USB-C, watts: 96, drawW: 18.2, enabled: true }
+        health: { maxCapacityPct: 91, cycles: 412 }
+        macosCalibration: { active: false }
+        heatProtection: { enabled: true, maxTempC: 35, tripped: false }
+        sleep: { prevented: false, indefinitely: false }
+        led: system
+        warnings: []
+        daemon: { version: 0.1.0, uptimeSec: 273600, backend: simulated, writesEnabled: true, capabilities: [limit] }
+        power: { adapterInW: 20, batteryW: 0, systemLoadW: 18.2 }
+
+    SettingValue:
+      description: "Booleans are on/off settings, integers ranged settings, strings enumerations, arrays lists."
+      oneOf:
+        - { type: boolean }
+        - { type: integer }
+        - { type: string }
+        - { type: array, items: { type: string } }
+
+    ConfigEntry:
+      type: object
+      required: [key, value, defaultValue, expected, feature, summary]
+      properties:
+        key: { type: string }
+        value: { $ref: "#/components/schemas/SettingValue" }
+        defaultValue: { $ref: "#/components/schemas/SettingValue" }
+        expected: { type: string, description: "Human-readable accepted values, e.g. `on|off` or `20–100`." }
+        feature: { type: string, description: PID feature ID or section. }
+        summary: { type: string }
+      example: { key: led.mode, value: normal, defaultValue: normal, expected: normal|always-off|off-during-sleep, feature: F10, summary: MagSafe LED mode }
+
+    ActionParameters:
+      type: object
+      properties:
+        to: { type: integer, description: "`discharge`: set the limit to this value first." }
+        seconds: { type: integer, minimum: 1, description: "`sleep-prevent`: duration; omit for indefinitely." }
+        percent: { type: integer, description: "`limit`: new charge limit." }
+        color: { type: string, enum: [auto, green, orange, orange-blink, "off"], description: "`led`: MagSafe LED override." }
+
+    ScheduleAction:
+      type: object
+      description: "`value` is required for `set-limit` and `discharge` (percent), absent otherwise."
+      required: [type]
+      properties:
+        type: { type: string, enum: [set-limit, calibrate, topup, pause, discharge, lpm-on, lpm-off] }
+        value: { type: integer, minimum: 20, maximum: 100 }
+      example: { type: set-limit, value: 60 }
+
+    Recurrence:
+      type: string
+      enum: [once, daily, weekdays, weekly, biweekly, monthly, yearly]
+
+    ScheduleTask:
+      type: object
+      required: [id, action, start, recurrence, weekdays, active, wake]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        action: { $ref: "#/components/schemas/ScheduleAction" }
+        start: { type: string, format: date-time, description: First occurrence. }
+        recurrence: { $ref: "#/components/schemas/Recurrence" }
+        weekdays: { type: array, items: { type: integer, minimum: 1, maximum: 7 }, description: "1 = Sunday … 7 = Saturday (weekly/biweekly)." }
+        active: { type: boolean }
+        wake: { type: boolean, description: Wake the Mac for this task. }
+        timeZoneID: { type: string, description: IANA time zone; default is the system time zone. }
+
+    ScheduleTaskInput:
+      description: |
+        Like `ScheduleTask`, but `id` (generated), `weekdays` ([]), `active` (true) and `wake` (true) are optional,
+        and `action` may also be the CLI spelling with a separate `value`
+        (`set-limit` and `discharge` need `value`).
+      type: object
+      required: [action, start, recurrence]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        action:
+          oneOf:
+            - { type: string, enum: [set-limit, calibrate, topup, pause, discharge, lpm-on, lpm-off] }
+            - { $ref: "#/components/schemas/ScheduleAction" }
+        value: { type: integer }
+        start: { type: string, format: date-time }
+        recurrence: { $ref: "#/components/schemas/Recurrence" }
+        weekdays: { type: array, items: { type: integer, minimum: 1, maximum: 7 } }
+        active: { type: boolean }
+        wake: { type: boolean }
+        timeZoneID: { type: string }
+
+    ScheduleEntry:
+      type: object
+      required: [task]
+      properties:
+        task: { $ref: "#/components/schemas/ScheduleTask" }
+        nextRun: { type: string, format: date-time }
+
+    ScheduleRun:
+      type: object
+      required: [taskID, action, scheduledFor, ranAt, outcome, caughtUp]
+      properties:
+        taskID: { type: string }
+        action: { $ref: "#/components/schemas/ScheduleAction" }
+        scheduledFor: { type: string, format: date-time }
+        ranAt: { type: string, format: date-time }
+        outcome: { type: string, description: "`ok` or a failure message." }
+        caughtUp: { type: boolean }
+
+    HistorySeries:
+      type: object
+      required: [metric, points]
+      properties:
+        metric:
+          type: string
+          enum: [level, temperature, power, systemLoad, adapterPower, capacity, cycles]
+        points:
+          type: array
+          items:
+            type: object
+            required: [date, value]
+            properties:
+              date: { type: string, format: date-time }
+              value: { type: number }
+
+    EnergyApp:
+      type: object
+      required: [pid, name, energyImpact, isBackground]
+      properties:
+        pid: { type: integer }
+        name: { type: string }
+        bundleID: { type: string }
+        energyImpact: { type: number }
+        isBackground: { type: boolean }
+
+    PowerModeState:
+      type: object
+      required: [supportsHighPower]
+      properties:
+        lowPowerOnBattery: { type: boolean }
+        lowPowerOnAdapter: { type: boolean }
+        supportsHighPower: { type: boolean }
+        energyModeBattery: { $ref: "#/components/schemas/EnergyMode" }
+        energyModeAdapter: { $ref: "#/components/schemas/EnergyMode" }
+
+    EventRecord:
+      type: object
+      required: [date, kind, detail]
+      properties:
+        date: { type: string, format: date-time }
+        kind: { type: string }
+        detail: { type: string }
+        uid: { type: integer }
+        userName: { type: string, description: "Account name, `token:<name>` for HTTP API callers, or `schedule` for scheduled actions. Only shown to callers allowed to make changes." }
+        sshClient: { type: string, description: "SSH client address, or `http:<ip>` for HTTP API callers." }

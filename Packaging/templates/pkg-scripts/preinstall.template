@@ -1,0 +1,33 @@
+#!/bin/bash
+# VibeCharge .pkg preinstall (rendered by Packaging/make-pkg.sh). Runs as root.
+# Stops the previous daemon so the payload can replace it. bootout sends SIGTERM, on which the
+# daemon restores defaults before exiting (PID §8.1, §8.6).
+#   $1 = package path, $2 = install location, $3 = target volume ("/" for the boot volume)
+set -u
+LABEL="@DAEMON_LABEL@"
+PLIST="/Library/LaunchDaemons/$LABEL.plist"
+SUPPORT="/Library/Application Support/VibeCharge"
+TARGET="${3:-/}"
+
+echo "VibeCharge preinstall: target volume $TARGET"
+if [[ "$TARGET" != "/" ]]; then
+    echo "not the boot volume; skipping launchd steps"
+    exit 0
+fi
+
+# Preserve an owner-enabled --enable-writes across upgrades (the payload replaces the plist).
+if [[ -f "$PLIST" ]] && /usr/bin/grep -q -- '--enable-writes' "$PLIST"; then
+    /bin/mkdir -p "$SUPPORT"
+    /usr/bin/touch "$SUPPORT/.pkg-preserve-enable-writes"
+    echo "existing daemon has --enable-writes; it will be kept"
+fi
+
+if /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then
+    echo "stopping running daemon system/$LABEL (restores defaults on SIGTERM)"
+    /bin/launchctl bootout "system/$LABEL" || echo "warning: bootout failed"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        /bin/launchctl print "system/$LABEL" >/dev/null 2>&1 || break
+        /bin/sleep 1
+    done
+fi
+exit 0

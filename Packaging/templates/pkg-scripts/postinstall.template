@@ -1,0 +1,63 @@
+#!/bin/bash
+# VibeCharge .pkg postinstall (rendered by Packaging/make-pkg.sh). Runs as root.
+# Loads the classic LaunchDaemon, links the CLI and checks the daemon with `vcharge doctor`.
+# Works headless: `sudo installer -pkg VibeCharge.pkg -target /` over SSH needs no GUI approval.
+#   $1 = package path, $2 = install location, $3 = target volume ("/" for the boot volume)
+set -u
+LABEL="@DAEMON_LABEL@"
+MACH_SERVICE="@MACH_SERVICE@"
+APP="@INSTALL_APP_PATH@"
+PLIST="/Library/LaunchDaemons/$LABEL.plist"
+SUPPORT="/Library/Application Support/VibeCharge"
+CLI="$APP/Contents/MacOS/vcharge"
+LINK_DIR="/usr/local/bin"
+TARGET="${3:-/}"
+
+echo "VibeCharge postinstall: target volume $TARGET"
+if [[ "$TARGET" != "/" ]]; then
+    echo "not the boot volume; the daemon will load when that volume boots"
+    exit 0
+fi
+
+/usr/sbin/chown root:wheel "$PLIST" && /bin/chmod 644 "$PLIST" || { echo "error: cannot fix $PLIST ownership"; exit 1; }
+/bin/mkdir -p "$SUPPORT" && /bin/chmod 755 "$SUPPORT"
+
+if [[ -f "$SUPPORT/.pkg-preserve-enable-writes" ]]; then
+    if ! /usr/bin/grep -q -- '--enable-writes' "$PLIST"; then
+        /usr/libexec/PlistBuddy -c "Add :ProgramArguments: string --enable-writes" "$PLIST" \
+            && echo "kept --enable-writes from the previous installation"
+    fi
+    /bin/rm -f "$SUPPORT/.pkg-preserve-enable-writes"
+fi
+
+# Load the daemon (bootout first in case a previous instance or an SMAppService copy is loaded).
+/bin/launchctl bootout "system/$LABEL" >/dev/null 2>&1 || true
+/bin/launchctl enable "system/$LABEL" || true
+if ! /bin/launchctl bootstrap system "$PLIST"; then
+    echo "error: launchctl bootstrap system $PLIST failed"
+    exit 1
+fi
+echo "loaded system/$LABEL"
+
+# CLI symlink (PATH caveat for non-interactive SSH: see docs/install.md).
+/bin/mkdir -p "$LINK_DIR"
+if [[ -e "$LINK_DIR/vcharge" && ! -L "$LINK_DIR/vcharge" ]]; then
+    echo "warning: $LINK_DIR/vcharge exists and is not a symlink; not replacing it"
+else
+    /bin/ln -sfn "$CLI" "$LINK_DIR/vcharge" && echo "linked $LINK_DIR/vcharge -> $CLI"
+fi
+
+# Verify. A failing check is reported but does not fail the installation (the payload is in place).
+ok=0
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if VCHARGE_MACH_SERVICE="$MACH_SERVICE" "$CLI" status --json >/dev/null 2>&1; then ok=1; break; fi
+    /bin/sleep 1
+done
+VCHARGE_MACH_SERVICE="$MACH_SERVICE" "$CLI" doctor || echo "warning: vcharge doctor reported a problem (exit $?)"
+[[ $ok == 1 ]] || echo "warning: the daemon did not answer within 10 s; check /var/log/vchargd.log"
+# Same check the way users run it (no env var): the CLI must find the service on its own.
+if [[ $ok == 1 ]] && ! /usr/bin/env -u VCHARGE_MACH_SERVICE "$LINK_DIR/vcharge" status --json >/dev/null 2>&1; then
+    echo "warning: '$LINK_DIR/vcharge status' cannot reach $MACH_SERVICE without VCHARGE_MACH_SERVICE set;"
+    echo "         this CLI build does not read the service name from the app's Info.plist (VCMachServiceName)"
+fi
+exit 0

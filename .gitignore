@@ -1,0 +1,39 @@
+# --- Secrets & signing (PID §14) -- never commit ---
+Config/Local.xcconfig
+*.p12
+*.p8
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+!.env.example
+notarytool-*.json
+sparkle_private_key*
+*.pem
+*.key
+*.p12.pass
+api-tokens.json
+
+# --- Captured machine data (scrub before committing anything derived) ---
+debug-reports/
+*.vcharge-debug.zip
+vibecharge-debug-*.zip
+spike-raw/
+
+# --- Build artefacts ---
+.build/
+build/
+DerivedData/
+*.xcarchive
+*.dmg
+*.pkg
+.swiftpm/xcode/xcuserdata/
+xcuserdata/
+*.xcuserstate
+
+# --- OS / editor ---
+.DS_Store
+.vscode/
+.idea/

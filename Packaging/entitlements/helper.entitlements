@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the command-line helpers vchargd and vcharge (hardened runtime, no exceptions).
+  Also used for the app when App/VibeCharge.entitlements does not exist.
+  IOKit/SMC access and loading Apple-signed private frameworks need no entitlement.
+-->
+<plist version="1.0">
+<dict/>
+</plist>

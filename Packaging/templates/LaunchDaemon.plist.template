@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Classic LaunchDaemon installed by the .pkg at /Library/LaunchDaemons/@DAEMON_LABEL@.plist
+  (scriptable, no Login Items approval needed: `sudo installer -pkg … -target /`, spike S11).
+  Default: READ-ONLY (no --enable-writes). To allow charge control, add
+  <string>--enable-writes</string> after the program path, or build the pkg with
+  `Packaging/make-pkg.sh --enable-writes`. See docs/install.md, "Enabling charge control".
+  VCHARGE_PEER_REQUIREMENT is inserted by make-pkg.sh only for signed builds.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>@DAEMON_LABEL@</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@INSTALL_APP_PATH@/Contents/MacOS/vchargd</string>
+	</array>
+	<key>MachServices</key>
+	<dict>
+		<key>@MACH_SERVICE@</key>
+		<true/>
+	</dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>VCHARGE_MACH_SERVICE</key>
+		<string>@MACH_SERVICE@</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ExitTimeOut</key>
+	<integer>30</integer>
+	<key>ProcessType</key>
+	<string>Adaptive</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/vchargd.log</string>
+</dict>
+</plist>

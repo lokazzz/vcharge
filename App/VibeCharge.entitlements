@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for VibeCharge.app (Developer ID, hardened runtime, NOT sandboxed: the app talks to a
+  root LaunchDaemon over XPC and registers it with SMAppService, which the sandbox forbids; PID §3.2).
+  Intentionally empty: no hardened-runtime exceptions are needed. CoreAudio output mute, user
+  notifications, NSRunningApplication.terminate(), SMAppService and App Intents need no entitlement.
+-->
+<plist version="1.0">
+<dict/>
+</plist>

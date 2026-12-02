@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Scrubbed AppleSmartBattery values (subset) from an Apple silicon MacBook on macOS 27.
+     Only non-identifying numeric fields are kept; serials, UUIDs and lifetime data removed (PID §14.3). -->
+<plist version="1.0">
+<dict>
+    <key>CurrentCapacity</key><integer>100</integer>
+    <key>MaxCapacity</key><integer>100</integer>
+    <key>IsCharging</key><false/>
+    <key>ExternalConnected</key><true/>
+    <key>FullyCharged</key><true/>
+    <key>CycleCount</key><integer>130</integer>
+    <key>Voltage</key><integer>12783</integer>
+    <key>Amperage</key><integer>18446744073709551582</integer>
+    <key>InstantAmperage</key><integer>18446744073709551582</integer>
+    <key>AvgTimeToEmpty</key><integer>7754</integer>
+    <key>AvgTimeToFull</key><integer>65535</integer>
+    <key>BatteryData</key>
+    <dict>
+        <key>RemainingCapacity</key><integer>5169</integer>
+        <key>FullChargeCapacity</key><integer>5383</integer>
+        <key>NominalChargeCapacity</key><integer>5535</integer>
+        <key>DesignCapacity</key><integer>6249</integer>
+        <key>BatteryPower</key><integer>18446744073709551182</integer>
+    </dict>
+    <key>PowerTelemetryData</key>
+    <dict>
+        <key>SystemPowerIn</key><integer>232</integer>
+        <key>SystemLoad</key><integer>666</integer>
+        <key>BatteryPower</key><integer>18446744073709551182</integer>
+    </dict>
+    <key>AdapterDetails</key>
+    <dict>
+        <key>Name</key><string>70W USB-C Power Adapter </string>
+        <key>Watts</key><integer>68</integer>
+        <key>AdapterVoltage</key><integer>20000</integer>
+        <key>Current</key><integer>3400</integer>
+        <key>IsWireless</key><false/>
+    </dict>
+</dict>
+</plist>

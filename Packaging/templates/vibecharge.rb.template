@@ -1,0 +1,45 @@
+# Homebrew cask for VibeCharge (rendered by Packaging/make-release-metadata.sh into build/).
+# Publish it in your own tap, e.g. <you>/homebrew-tap/Casks/vibecharge.rb. Placeholders only in the repo.
+cask "vibecharge" do
+  version "@VERSION@"
+  sha256 "@DMG_SHA256@"
+
+  url "@DMG_URL@"
+  name "VibeCharge"
+  desc "Battery charge limiter with a CLI for local and SSH use"
+  homepage "@HOMEPAGE_URL@"
+
+  livecheck do
+    url "@APPCAST_URL@"
+    strategy :sparkle
+  end
+
+  auto_updates true
+  depends_on macos: ">= :ventura"
+
+  app "VibeCharge.app"
+  # The CLI: symlinked into $(brew --prefix)/bin. Over non-interactive SSH, /opt/homebrew/bin may not
+  # be on PATH; see docs/install.md.
+  binary "#{appdir}/VibeCharge.app/Contents/MacOS/vcharge"
+
+  # The daemon restores charging defaults on SIGTERM (PID §8). The bundled uninstaller does that
+  # first, then removes the LaunchDaemon; Homebrew removes the app and the binary link itself.
+  uninstall early_script: {
+              executable: "#{appdir}/VibeCharge.app/Contents/Resources/uninstall.sh",
+              args:       ["--keep-app", "--keep-settings", "--yes"],
+              sudo:       true,
+              must_succeed: false,
+            },
+            launchctl:    "@DAEMON_LABEL@",
+            quit:         "@APP_BUNDLE_ID@",
+            delete:       "/Library/LaunchDaemons/@DAEMON_LABEL@.plist"
+
+  zap trash: [
+    "/Library/Application Support/VibeCharge",
+    "/var/log/vchargd.log",
+    "~/Library/Application Support/VibeCharge",
+    "~/Library/Caches/@APP_BUNDLE_ID@",
+    "~/Library/HTTPStorages/@APP_BUNDLE_ID@",
+    "~/Library/Preferences/@APP_BUNDLE_ID@.plist",
+  ]
+end
