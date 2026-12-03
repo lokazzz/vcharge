@@ -27,6 +27,7 @@ Install guide: [`docs/install.md`](docs/install.md). HTTP API: [`docs/api/`](doc
 | `VibeChargeUI` / `VibeChargeApp` | Menu bar app (SwiftUI), dashboard, settings, Shortcuts (App Intents). See [`App/README.md`](App/README.md). |
 | `vchargd` | The daemon executable. |
 | `vcharge-spike` | Read-only hardware probe (`--capabilities`, `--enumerate`). |
+| `vcharge-smc-experiment` | Owner-approved SMC write experiments E2/E3, dry run by default (see the spike report). |
 | `Packaging/` | App bundle, pkg, dmg, notarisation, uninstaller, Homebrew cask and appcast templates. See [`Packaging/README.md`](Packaging/README.md). |
 
 ## Build and test

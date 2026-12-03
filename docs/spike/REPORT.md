@@ -113,6 +113,22 @@ The battery settings UI keeps the last limit in `~/Library/Preferences/com.apple
 
 SMC writes (E2/E3) are implemented but gated behind `vchargd --enable-smc-writes`, which is off by default.
 
+**How to run E2/E3** (approved 2026-12-03): `vcharge-smc-experiment` (separate from the read-only `vcharge-spike`).
+Without `--yes` it only checks preconditions and prints the plan. With `--yes` (root) it saves the original values to
+a root-only state file, writes only `CHIE` ∈ {00, 08} and `ACLC` ∈ {00, 03, 04}, samples telemetry, and restores
+on exit, error, Ctrl-C, SIGTERM/SIGHUP or a battery drop of 3 points. It prevents idle sleep (keep the lid open).
+
+```bash
+swift build -c release --product vcharge-smc-experiment
+.build/release/vcharge-smc-experiment e2 --raise-limit          # dry run
+sudo .build/release/vcharge-smc-experiment e2 --raise-limit --yes
+sudo .build/release/vcharge-smc-experiment e3 --yes             # watch the MagSafe plug
+sudo .build/release/vcharge-smc-experiment restore              # only if a run was interrupted
+```
+
+`--raise-limit` sets the macOS native limit to 100 % during E2 so the charger is actually in use (above the native
+limit macOS already drains, which makes the test inconclusive). It restores the old limit last. Logs go to `build/spike/`.
+
 | # | Experiment | Risk | Rollback |
 |---|---|---|---|
 | ~~E1~~ | **Done**: works unprivileged (see "E1 result"). | | |

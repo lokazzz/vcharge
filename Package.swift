@@ -9,6 +9,7 @@ let package = Package(
         .executable(name: "vchargd", targets: ["vchargd"]),
         .executable(name: "VibeChargeApp", targets: ["VibeChargeApp"]),
         .executable(name: "vcharge-spike", targets: ["vcharge-spike"]),
+        .executable(name: "vcharge-smc-experiment", targets: ["vcharge-smc-experiment"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
@@ -69,6 +70,7 @@ let package = Package(
                            "VibeChargeHTTP", "VibeChargeSchedule"]
         ),
         .executableTarget(name: "vcharge-spike", dependencies: ["VibeChargeHardware"]),
+        .executableTarget(name: "vcharge-smc-experiment", dependencies: ["VibeChargeCore", "VibeChargeHardware"]),
 
         .testTarget(name: "VibeChargeCoreTests", dependencies: ["VibeChargeCore"]),
         .testTarget(
