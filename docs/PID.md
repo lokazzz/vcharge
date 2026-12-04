@@ -6,7 +6,7 @@
 |---|---|
 | **Project** | VibeCharge: macOS battery charge limiter and battery-care app with a CLI for remote control |
 | **Product name** | VibeCharge. The CLI binary is `vcharge` (confirmed, §13 D2). |
-| **Licence model** | Free, no paid tier (§13 D1). Open-sourcing undecided; repo kept open-source-ready (§13 D6, §14). |
+| **Licence model** | Free, no paid tier (§13 D1). Open source under the MIT licence (§13 D6, §14). |
 | **Reference product** | AlDente by AppHouseKitchen ([features](https://apphousekitchen.com/aldente-overview/features), [pricing](https://apphousekitchen.com/aldente-overview/pricing/), [FAQ](https://apphousekitchen.com/faq/)) |
 | **Status** | v0.2: sponsor decisions recorded (§13) |
 | **Date** | 2026-12-02 |
@@ -618,16 +618,13 @@ Each F-ID in §5.1 has an acceptance checklist derived from §5.2. O2 is accepte
 | D3 | Minimum macOS | **macOS 13+** confirmed | `SMAppService`, `MenuBarExtra` and App Intents used without fallbacks |
 | D4 | Schedule precision | **Wake timers**, so tasks run on time while asleep | F08 updated |
 | D5 | Remote access beyond SSH | **Yes**, an opt-in local HTTP API in a later phase | §6.8 added; Phase 6 added to the plan |
-| D6 | Open source | **Not decided.** The repo stays private for now but must be **open-source-ready** at all times. | §14 requirements apply from day one |
+| D6 | Open source | **Yes, MIT licence** (public since 2026-12-04). | `LICENSE` added; §14 requirements apply to every commit |
 
-**If the project is opened later (deferred; no action now):**
-- **Licence:** to be decided later. Candidates: Apache-2.0 (permissive, patent grant) or GPL-3.0 (forks must stay open). No `LICENSE` file is added until the decision is made.
+**Open-source follow-ups:**
+- **Licence:** MIT (`LICENSE`, copyright "VibeCharge contributors"). Code reused from the reference projects (§7.2) must have an MIT-compatible licence (R10).
 - **Contributor files:** `CONTRIBUTING.md`, `SECURITY.md` (private disclosure path, important for a root daemon), and issue templates that ask for `vcharge doctor --json` output.
 - **CI:** GitHub Actions on macOS runners. Unit and policy tests run against the `Simulated` backend. Hardware tests stay manual (§9.1).
 - **Releases:** signed and notarized by the maintainer's Developer ID. Contributors build unsigned or with their own Team ID (R12).
-
-### Open items (deferred)
-- Whether to open-source the project, and under which licence.
 
 ## 14. Open-source readiness and sensitive data (applies from day one)
 

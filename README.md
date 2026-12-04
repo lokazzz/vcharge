@@ -78,3 +78,7 @@ scripts/dev/dev-agent.sh stop
 - Local signing settings go in `Config/Local.xcconfig` (git-ignored); see `Config/Local.xcconfig.example`.
 - Identifiers in code use the placeholder prefix `com.example.vibecharge`.
 - `vcharge debug-report` redacts names, paths, addresses and identifiers; review the archive before sharing it.
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).
